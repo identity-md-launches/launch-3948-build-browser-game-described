@@ -1,6 +1,7 @@
 // The four moulds and what the floor says about them: each a cast iron box with
 // the shape of its metal cut in the top. The lane on the floor shows which one
-// the player faces, and the shape fills with metal as ingots go in.
+// the player faces, and the shape fills with metal as ingots go in. One ingot
+// short of a casting, the rim beats.
 import * as THREE from 'three';
 import type { Kit } from '../platform/kit/types';
 import { METALS, cavityGeometry } from './metals';
@@ -11,12 +12,18 @@ export interface Moulds {
   setReach(x: number, z: number): void;
   pour(metal: number, casting: boolean): void;
   refuse(metal: number): void;
+  /** Something struck this mould and bounced off it. */
+  knock(metal: number): void;
+  /** Slag went in: what it held goes dark. */
+  spoil(metal: number): void;
   reset(): void;
   update(dt: number, faced: number, filled: readonly number[]): void;
 }
 
 interface Mould {
   group: THREE.Group;
+  /** The iron and what is in it: the part that moves when the mould is knocked. */
+  box: THREE.Group;
   cavity: THREE.MeshStandardMaterial;
   metal: THREE.Mesh;
   rim: THREE.MeshStandardMaterial;
@@ -30,6 +37,9 @@ interface Mould {
   refused: number;
   faced: number;
   level: number;
+  knocked: number;
+  /** 1 as slag goes in, back to 0 as the crust clears. */
+  spoilt: number;
 }
 
 export function buildMoulds(kit: Kit, scene: THREE.Scene, iron: THREE.MeshStandardMaterial): Moulds {
@@ -46,13 +56,15 @@ export function buildMoulds(kit: Kit, scene: THREE.Scene, iron: THREE.MeshStanda
   const moulds: Mould[] = METALS.map((metal, index) => {
     const color = new THREE.Color(metal.hex);
     const group = new THREE.Group();
+    const body = new THREE.Group();
+    group.add(body);
     scene.add(group);
     const solid = (geometry: THREE.BufferGeometry, material: THREE.Material, y: number): THREE.Mesh => {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.y = y;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-      group.add(mesh);
+      body.add(mesh);
       return mesh;
     };
     solid(box, iron, 0.25);
@@ -89,8 +101,9 @@ export function buildMoulds(kit: Kit, scene: THREE.Scene, iron: THREE.MeshStanda
     lane.position.y = 0.02;
     lane.rotation.y = Math.atan2(metal.x, metal.z);
     scene.add(lane);
-    return { group, cavity, metal: metalMesh, rim, glow, lane, laneMaterial, light, color, lit: 0, refused: 0, faced: 0, level: 0 };
+    return { group, box: body, cavity, metal: metalMesh, rim, glow, lane, laneMaterial, light, color, lit: 0, refused: 0, faced: 0, level: 0, knocked: 0, spoilt: 0 };
   });
+  let clock = 0;
 
   return {
     setReach(x, z) {
@@ -104,23 +117,33 @@ export function buildMoulds(kit: Kit, scene: THREE.Scene, iron: THREE.MeshStanda
     },
     pour(metal, casting) { moulds[metal].lit = casting ? 1.8 : 1; if (casting) moulds[metal].level = 1; },
     refuse(metal) { moulds[metal].refused = 1; },
-    reset() { for (const mould of moulds) { mould.lit = 0; mould.refused = 0; mould.level = 0; } },
+    knock(metal) { moulds[metal].knocked = 1; moulds[metal].lit = Math.max(moulds[metal].lit, 0.7); },
+    spoil(metal) { moulds[metal].spoilt = 1; moulds[metal].refused = 1; },
+    reset() { for (const mould of moulds) { mould.lit = 0; mould.refused = 0; mould.level = 0; mould.knocked = 0; mould.spoilt = 0; } },
     update(dt, faced, filled) {
+      clock += dt;
       moulds.forEach((mould, i) => {
         mould.lit = Math.max(0, mould.lit - dt * 2.6);
         mould.refused = Math.max(0, mould.refused - dt * 3);
+        mould.knocked = Math.max(0, mould.knocked - dt * 4.5);
+        mould.spoilt = Math.max(0, mould.spoilt - dt * 0.9);
+        const almost = filled[i] === CASTING - 1 ? (kit.reducedMotion ? 0.5 : 0.45 + 0.35 * Math.sin(clock * 7)) : 0;
+        const alive = 1 - mould.spoilt;
         mould.faced += ((i === faced ? 1 : 0) - mould.faced) * (1 - Math.exp(-dt * 30));
         mould.level += (filled[i] / CASTING - mould.level) * (1 - Math.exp(-dt * 9));
         const size = Math.max(0.001, 0.35 + mould.level * 0.85);
         mould.metal.visible = mould.level > 0.04;
         mould.metal.scale.set(size, 1, size);
         const flash = kit.reducedMotion ? mould.lit * 0.4 : mould.lit;
-        mould.cavity.emissiveIntensity = 0.5 + mould.faced * 0.55 + flash * 1.4;
-        mould.rim.emissiveIntensity = mould.faced * 0.75 + flash * 0.7;
-        mould.glow.opacity = 0.2 + mould.faced * 0.2 + mould.level * 0.12 + flash * 0.5;
-        mould.light.intensity = 3 + mould.faced * 4 + mould.level * 3 + flash * 26;
+        mould.cavity.emissiveIntensity = (0.5 + mould.faced * 0.55 + flash * 1.4) * alive;
+        mould.rim.emissiveIntensity = mould.faced * 0.75 + flash * 0.7 + almost * 0.55;
+        mould.glow.opacity = (0.2 + mould.faced * 0.2 + mould.level * 0.12 + almost * 0.15 + flash * 0.5) * (0.25 + alive * 0.75);
+        mould.light.intensity = (3 + mould.faced * 4 + mould.level * 3 + flash * 26) * (0.2 + alive * 0.8);
         mould.laneMaterial.opacity = mould.faced * 0.42;
-        mould.group.rotation.z = kit.reducedMotion ? 0 : Math.sin(mould.refused * 34) * mould.refused * 0.07;
+        mould.box.rotation.z = kit.reducedMotion ? 0 : Math.sin(mould.refused * 34) * mould.refused * 0.07;
+        // Knocked back from the blow, and home again.
+        const shove = kit.reducedMotion ? 0 : mould.knocked * mould.knocked * 0.28;
+        mould.box.position.set(METALS[i].x * shove, 0, METALS[i].z * shove);
       });
     },
   };

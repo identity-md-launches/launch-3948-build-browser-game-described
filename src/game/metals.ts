@@ -21,6 +21,9 @@ export const METALS: readonly Metal[] = [
   { name: 'green', hex: 0x14d050, css: '#66ec94', x: 0, z: 1 },
 ];
 
+/** What a piece of slag has in place of a metal. The lists of colours and shapes hold it after the four. */
+export const SLAG = METALS.length;
+
 function outline(index: number): THREE.Shape {
   const shape = new THREE.Shape();
   if (index === 0) {
@@ -46,6 +49,22 @@ function outline(index: number): THREE.Shape {
 export function ingotGeometry(index: number): THREE.BufferGeometry {
   const geometry = new THREE.ExtrudeGeometry(outline(index), { depth: 0.2, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.05, bevelSegments: 2, curveSegments: 20 });
   geometry.center();
+  return geometry;
+}
+
+/** A lump of slag: jagged, lopsided and unlike any of the four shapes. */
+export function slagGeometry(): THREE.BufferGeometry {
+  const geometry = new THREE.IcosahedronGeometry(0.52, 1);
+  const places = geometry.getAttribute('position');
+  const at = new THREE.Vector3();
+  for (let i = 0; i < places.count; i += 1) {
+    at.fromBufferAttribute(places, i);
+    // The same corner of two faces moves the same way, so the lump stays closed.
+    const rough = Math.sin(at.x * 23.1 + at.y * 17.7 + at.z * 29.3);
+    at.multiplyScalar(1 + rough * 0.24);
+    places.setXYZ(i, at.x * 1.12, at.y * 0.88, at.z);
+  }
+  geometry.computeVertexNormals();
   return geometry;
 }
 

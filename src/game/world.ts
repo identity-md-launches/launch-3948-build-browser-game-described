@@ -10,6 +10,8 @@ export interface World {
   steel: THREE.MeshStandardMaterial;
   /** heat: 0 to 1, how far the run has sped up. The furnace burns higher with it. */
   update(dt: number, heat: number): void;
+  /** A new heat begins: the furnace flares and the hall lights up. */
+  surge(): void;
 }
 
 /** A small sky for metal to reflect: a dark hall with a fire at one end and a lamp overhead. */
@@ -173,15 +175,19 @@ export function buildWorld(kit: Kit, scene: THREE.Scene): World {
   scene.add(lamp, lamp.target);
 
   let clock = 0;
+  let flared = 0;
   return {
     iron,
     steel,
+    surge() { flared = 1; },
     update(dt, heat) {
       clock += dt;
+      flared = Math.max(0, flared - dt * 0.9);
+      const flare = flared * flared * (kit.reducedMotion ? 0.35 : 1);
       const flicker = kit.reducedMotion ? 0 : Math.sin(clock * 9.7) * 0.05 + Math.sin(clock * 23.1) * 0.035;
-      fire.color.setScalar(1.15 + heat * 0.7 + flicker);
+      fire.color.setScalar(1.15 + heat * 0.7 + flicker + flare * 2.2);
       fireMap.offset.y = kit.reducedMotion ? 0 : (Math.sin(clock * 2.3) + 1) * 0.02;
-      fireLight.intensity = 28 + heat * 22 + flicker * 80;
+      fireLight.intensity = 28 + heat * 34 + flicker * 80 + flare * 190;
     },
   };
 }

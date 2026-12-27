@@ -197,6 +197,37 @@ export function moltenTexture(kit: Kit): THREE.Texture {
   return texture;
 }
 
+/** Slag: black crust with a few dull cracks of heat in it. */
+export function slagTexture(kit: Kit): THREE.Texture {
+  const size = 256;
+  const random = seeded(29);
+  const canvas = kit.canvas2d(size, size);
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#0c0a09';
+    ctx.fillRect(0, 0, size, size);
+    speckle(ctx, size, random, 700, 'rgba(0, 0, 0, 0.4)', 'rgba(255, 255, 255, 0.07)', 7);
+    for (let i = 0; i < 15; i += 1) {
+      let x = random() * size;
+      let y = random() * size;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      for (let step = 0; step < 5; step += 1) {
+        x += (random() - 0.5) * 70;
+        y += (random() - 0.5) * 70;
+        ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+      ctx.lineWidth = 7;
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+  return finish(canvas, true, 1, 1);
+}
+
 /** The mouth of the furnace: fire seen through an arch. */
 export function fireTexture(kit: Kit): THREE.Texture {
   const canvas = kit.canvas2d(256, 256);

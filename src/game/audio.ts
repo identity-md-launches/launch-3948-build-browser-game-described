@@ -11,6 +11,18 @@ export interface Sound {
   pour(streak: number): void;
   casting(): void;
   refuse(): void;
+  /** A ricochet strikes the first mould. */
+  bounce(): void;
+  /** The shield meets slag, slag goes into a mould, and slag let past breaks up. */
+  slag(): void;
+  spoil(): void;
+  crumble(): void;
+  /** The multiplier goes up to this. */
+  step(multiplier: number): void;
+  /** The next heat begins. */
+  heat(heat: number): void;
+  /** An ingot is taken off the floor. */
+  clear(): void;
   floor(count: number): void;
   drop(size: number): void;
   begin(): void;
@@ -160,6 +172,38 @@ export function createSound(kit: Kit): Sound {
       const now = ctx.currentTime;
       tone('square', 150, 92, now, 0.2, 0.09, 0.2);
       tone('square', 159, 97, now, 0.2, 0.09, 0.2);
+    },
+    bounce() {
+      clang(760, 0.2, 0.6);
+      tone('triangle', 620, 1240, ctx.currentTime, 0.34, 0.06, 0.6);
+    },
+    slag() {
+      const now = ctx.currentTime;
+      tone('square', 118, 52, now, 0.24, 0.16, 0.2);
+      rush('lowpass', 1500, 200, now, 0.22, 0.32, 0.2);
+    },
+    spoil() {
+      const now = ctx.currentTime;
+      rush('highpass', 1800, 5200, now, 0.6, 0.12, 0.3);
+      [3, 2, 1].forEach((n, i) => tone('triangle', note(n), note(n - 0.4), now + i * 0.08, 0.24, 0.12, 0.3));
+    },
+    crumble() { rush('bandpass', 420, 180, ctx.currentTime, 0.22, 0.16, 0.2); },
+    step(multiplier) {
+      const now = ctx.currentTime;
+      [0, 7].forEach((n, i) => tone('triangle', note(22 + multiplier + n), note(22 + multiplier + n), now + i * 0.07, 0.36, 0.1, 0.7));
+    },
+    heat(heat) {
+      // The shift whistle: two notes, a little higher each heat, over a rush from the furnace.
+      const now = ctx.currentTime;
+      const lift = Math.min(12, heat - 1);
+      tone('sawtooth', note(12 + lift), note(12 + lift), now, 0.2, 0.05, 0.7);
+      tone('sawtooth', note(17 + lift), note(17 + lift), now + 0.17, 0.42, 0.06, 0.7);
+      rush('lowpass', 240, 1700, now, 0.75, 0.24, 0.3);
+    },
+    clear() {
+      const now = ctx.currentTime;
+      rush('bandpass', 500, 3600, now, 0.4, 0.14, 0.4);
+      [12, 15, 19, 24].forEach((n, i) => tone('sine', note(12 + n), note(12 + n), now + i * 0.06, 0.5, 0.09, 0.8));
     },
     floor(count) {
       const now = ctx.currentTime;

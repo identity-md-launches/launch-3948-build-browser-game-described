@@ -1,14 +1,16 @@
 // How the ingots look: glowing solids with a streak above them as they fall, a
 // ring that closes on each one until the moment to swing, light on the floor
-// below, and the slow cooling of the ones that were lost.
+// below, and the slow cooling of the ones that were lost. Slag is told apart by
+// what it lacks: it is black, jagged and tumbling, and no ring closes on it.
 import * as THREE from 'three';
 import type { Kit } from '../platform/kit/types';
-import { METALS, ingotGeometry } from './metals';
-import { EARLY, LATE } from './pace';
+import { METALS, SLAG, ingotGeometry, slagGeometry } from './metals';
+import { BANK, LATE } from './pace';
 import { STRIKE, type Ingot, type Run } from './run';
-import { glowTexture, moltenTexture } from './textures';
+import { glowTexture, moltenTexture, slagTexture } from './textures';
 
 export interface IngotViews {
+  /** The glow of each metal, and after them that of slag. */
   readonly colors: readonly THREE.Color[];
   update(dt: number, run: Run): void;
 }
@@ -30,10 +32,11 @@ const WARN = 0.95;
 const LIGHTS = 3;
 
 export function createIngotViews(kit: Kit, scene: THREE.Scene, relief: THREE.Texture | null): IngotViews {
-  const colors = METALS.map((metal) => new THREE.Color(metal.hex));
-  const shapes = METALS.map((_, i) => ingotGeometry(i));
+  const colors = [...METALS.map((metal) => new THREE.Color(metal.hex)), new THREE.Color(0xc2461c)];
+  const shapes = [...METALS.map((_, i) => ingotGeometry(i)), slagGeometry()];
   const soft = glowTexture(kit);
   const molten = moltenTexture(kit);
+  const crust = slagTexture(kit);
   const ringShape = new THREE.RingGeometry(0.93, 1, 56).rotateX(-Math.PI / 2);
   // A streak: a tall thin triangle, bright at the ingot and gone at the tip.
   const streakShape = new THREE.BufferGeometry();
@@ -74,9 +77,14 @@ export function createIngotViews(kit: Kit, scene: THREE.Scene, relief: THREE.Tex
     mesh.visible = ingot.y < 14;
     mesh.position.set(ingot.x, ingot.y, ingot.z);
     material.emissive.copy(color);
-    material.emissiveIntensity = 1.9;
+    const slag = ingot.metal === SLAG;
+    material.emissiveMap = slag ? crust : molten;
+    material.roughness = slag ? 0.95 : 0.55;
+    material.emissiveIntensity = slag ? 2.4 : 1.9;
     let rest = 0;
-    if (ingot.state === 'falling') {
+    if (slag && ingot.state === 'falling') {
+      mesh.rotation.set(clock * 2.1 + ingot.id, clock * 1.3, ingot.id);
+    } else if (ingot.state === 'falling') {
       // The shape is held to the camera and only rocks, so it can be read all the way down.
       mesh.rotation.set(-0.45, Math.sin(clock * 3 + ingot.id) * 0.3, Math.sin(clock * 2.3 + ingot.id * 2) * 0.22);
     } else if (ingot.state === 'floor') {
@@ -94,15 +102,16 @@ export function createIngotViews(kit: Kit, scene: THREE.Scene, relief: THREE.Tex
     if (streak.visible) {
       streak.position.set(ingot.x, ingot.y + 0.1, ingot.z - 0.1);
       streak.scale.set(1, 1.1 + run.speed * 0.55, 1);
-      view.streakMaterial.color.copy(color);
+      view.streakMaterial.color.copy(color).multiplyScalar(slag ? 0.35 : 1);
     }
     const until = ingot.hitAt - run.time;
-    ring.visible = falling && until < WARN && until > -LATE;
+    ring.visible = falling && !slag && until < WARN && until > -LATE * run.difficulty.window;
     if (ring.visible) {
       const open = Math.max(0, until / WARN);
       ring.position.set(ingot.spotX, STRIKE, ingot.spotZ);
       ring.scale.setScalar(0.62 + open * 1.9);
-      const now = until <= EARLY * 0.6;
+      // White for as long as a ricochet would meet it, which a swing always does too.
+      const now = until <= BANK * run.difficulty.window;
       view.ringMaterial.color.copy(color);
       if (now) view.ringMaterial.color.lerp(white, 0.75);
       view.ringMaterial.opacity = now ? 1 : 0.25 + (1 - open) * 0.6;
@@ -114,7 +123,7 @@ export function createIngotViews(kit: Kit, scene: THREE.Scene, relief: THREE.Tex
     const wide = 1.5 + (1 - near) * 3;
     pool.scale.set(wide, 1, wide * 1.35);
     view.poolMaterial.color.copy(color);
-    view.poolMaterial.opacity = (0.12 + near * 0.6) * (1 - rest * 0.45);
+    view.poolMaterial.opacity = (0.12 + near * 0.6) * (1 - rest * 0.45) * (slag ? 0.3 : 1);
   };
 
   return {
@@ -128,7 +137,7 @@ export function createIngotViews(kit: Kit, scene: THREE.Scene, relief: THREE.Tex
         else for (const piece of [view.mesh, view.streak, view.ring, view.pool]) piece.visible = false;
       }
       // The lights go to the ingots in the air that are nearest the floor.
-      const lit = run.ingots.filter((o) => o.state !== 'floor' && o.y < 8).sort((a, b) => a.y - b.y);
+      const lit = run.ingots.filter((o) => o.state !== 'floor' && o.metal !== SLAG && o.y < 8).sort((a, b) => a.y - b.y);
       lights.forEach((light, i) => {
         if (i >= lit.length) { light.intensity = 0; return; }
         light.color.copy(colors[lit[i].metal]);
