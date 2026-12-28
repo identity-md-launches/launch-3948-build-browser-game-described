@@ -10,8 +10,10 @@ export interface Framing {
   readonly reachX: number;
   readonly reachZ: number;
   shake(amount: number): void;
+  /** A short push towards the floor, 0 to 1. */
+  punch(amount: number): void;
   /** `menu`: a kit screen covers the left of a wide view, so the floor is set to the right of it. */
-  update(dt: number, layout: HudLayout, menu: boolean): void;
+  update(dt: number, layout: HudLayout, menu: boolean, still: boolean): void;
 }
 
 const FOV = 38;
@@ -25,6 +27,7 @@ export function createFraming(): Framing {
   let fromMenu = false;
   let size = '';
   let shaking = 0;
+  let pushed = 0;
   let clock = 0;
   const want = new THREE.Vector3();
   const at = new THREE.Vector3();
@@ -41,11 +44,14 @@ export function createFraming(): Framing {
     // The box the floor has to fit, in the view's own -1 to 1.
     let left = free.left + 10;
     const right = free.right - (menu ? 28 : 10);
-    const top = free.top + 6;
+    // On an upright phone the menu's panel stands across the middle: the floor is set a little higher than
+    // in play, so that the furnace and the falling ingots show above it.
+    const strip = menu && shape === 'upright';
+    const top = strip ? -30 : free.top + 6;
     let bottom = free.bottom;
     if (menu) {
       if (shape !== 'upright') left = width * 0.46;
-      bottom = height - 10;
+      bottom = strip ? height * 0.68 : height - 10;
     } else if (shape === 'wide' && layout.say) {
       // Notices are short and rare, and the corners below hold only the counters: the near mould may use some of that room.
       bottom = Math.min(height - 60, (layout.say.top + layout.say.bottom) / 2);
@@ -85,7 +91,8 @@ export function createFraming(): Framing {
     get reachX() { return reachX; },
     get reachZ() { return reachZ; },
     shake(amount) { shaking = Math.max(shaking, amount); },
-    update(dt, layout, menu) {
+    punch(amount) { pushed = Math.max(pushed, amount); },
+    update(dt, layout, menu, still) {
       clock += dt;
       const key = `${layout.width}x${layout.height}`;
       if (layout !== from || menu !== fromMenu) {
@@ -97,9 +104,17 @@ export function createFraming(): Framing {
       }
       at.lerp(want, 1 - Math.exp(-dt * 6));
       shaking *= Math.exp(-dt * 9);
+      pushed *= Math.exp(-dt * 8);
       spot.copy(at);
       spot.x += Math.sin(clock * 71) * shaking * 0.22;
       spot.y += Math.sin(clock * 83 + 1) * shaking * 0.22;
+      // Along the way the camera looks, so the picture swells and does not slide.
+      spot.y -= Math.sin(pitch) * pushed * 0.5;
+      spot.z -= Math.cos(pitch) * pushed * 0.5;
+      if (menu && !still) {
+        spot.x += Math.sin(clock * 0.23) * 0.35;
+        spot.y += Math.sin(clock * 0.31) * 0.16;
+      }
       camera.position.copy(spot);
       camera.rotation.set(-pitch, 0, 0);
     },

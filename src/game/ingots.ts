@@ -12,6 +12,8 @@ import { glowTexture, moltenTexture, slagTexture } from './textures';
 export interface IngotViews {
   /** The glow of each metal, and after them that of slag. */
   readonly colors: readonly THREE.Color[];
+  /** The solids, one to each place in the run's list. */
+  readonly meshes: readonly THREE.Mesh[];
   update(dt: number, run: Run): void;
 }
 
@@ -22,6 +24,8 @@ interface View {
   streakMaterial: THREE.MeshBasicMaterial;
   ring: THREE.Mesh;
   ringMaterial: THREE.MeshBasicMaterial;
+  mark: THREE.Mesh;
+  markMaterial: THREE.MeshBasicMaterial;
   pool: THREE.Mesh;
   poolMaterial: THREE.MeshBasicMaterial;
 }
@@ -30,6 +34,8 @@ const MOST = 16;
 /** The ring starts to close this long before the moment to swing. */
 const WARN = 0.95;
 const LIGHTS = 3;
+/** The size of a ring that has closed. */
+const CLOSED = 0.62;
 
 export function createIngotViews(kit: Kit, scene: THREE.Scene, relief: THREE.Texture | null): IngotViews {
   const colors = [...METALS.map((metal) => new THREE.Color(metal.hex)), new THREE.Color(0xc2461c)];
@@ -38,6 +44,8 @@ export function createIngotViews(kit: Kit, scene: THREE.Scene, relief: THREE.Tex
   const molten = moltenTexture(kit);
   const crust = slagTexture(kit);
   const ringShape = new THREE.RingGeometry(0.93, 1, 56).rotateX(-Math.PI / 2);
+  // Where the ring is going: a thin circle that stands still.
+  const markShape = new THREE.RingGeometry(0.93, 1, 48).rotateX(-Math.PI / 2);
   // A streak: a tall thin triangle, bright at the ingot and gone at the tip.
   const streakShape = new THREE.BufferGeometry();
   streakShape.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.36, 0, 0, 0.36, 0, 0, 0, 1, 0]), 3));
@@ -54,10 +62,12 @@ export function createIngotViews(kit: Kit, scene: THREE.Scene, relief: THREE.Tex
     const streak = new THREE.Mesh(streakShape, streakMaterial);
     const ringMaterial = new THREE.MeshBasicMaterial({ ...faint, side: THREE.DoubleSide });
     const ring = new THREE.Mesh(ringShape, ringMaterial);
+    const markMaterial = new THREE.MeshBasicMaterial({ ...faint, side: THREE.DoubleSide });
+    const mark = new THREE.Mesh(markShape, markMaterial);
     const poolMaterial = new THREE.MeshBasicMaterial({ ...faint, map: soft });
     const pool = new THREE.Mesh(poolShape, poolMaterial);
-    const view: View = { mesh, material, streak, streakMaterial, ring, ringMaterial, pool, poolMaterial };
-    for (const piece of [mesh, streak, ring, pool]) { piece.visible = false; scene.add(piece); }
+    const view: View = { mesh, material, streak, streakMaterial, ring, ringMaterial, mark, markMaterial, pool, poolMaterial };
+    for (const piece of [mesh, streak, ring, mark, pool]) { piece.visible = false; scene.add(piece); }
     views.push(view);
   }
   const lights: THREE.PointLight[] = [];
@@ -70,7 +80,7 @@ export function createIngotViews(kit: Kit, scene: THREE.Scene, relief: THREE.Tex
   const cold = new THREE.Color(0x3a1408);
   let clock = 0;
 
-  const show = (view: View, ingot: Ingot, run: Run): void => {
+  const show = (view: View, ingot: Ingot, run: Run, lead: boolean): void => {
     const color = colors[ingot.metal];
     const { mesh, material, streak, ring, pool } = view;
     if (mesh.geometry !== shapes[ingot.metal]) mesh.geometry = shapes[ingot.metal];
@@ -106,15 +116,20 @@ export function createIngotViews(kit: Kit, scene: THREE.Scene, relief: THREE.Tex
     }
     const until = ingot.hitAt - run.time;
     ring.visible = falling && !slag && until < WARN && until > -LATE * run.difficulty.window;
+    view.mark.visible = ring.visible && lead;
     if (ring.visible) {
       const open = Math.max(0, until / WARN);
       ring.position.set(ingot.spotX, STRIKE, ingot.spotZ);
-      ring.scale.setScalar(0.62 + open * 1.9);
+      ring.scale.setScalar(CLOSED + open * 1.7);
       // White for as long as a ricochet would meet it, which a swing always does too.
       const now = until <= BANK * run.difficulty.window;
       view.ringMaterial.color.copy(color);
       if (now) view.ringMaterial.color.lerp(white, 0.75);
-      view.ringMaterial.opacity = now ? 1 : 0.25 + (1 - open) * 0.6;
+      view.ringMaterial.opacity = now ? 1 : (0.3 + (1 - open) * 0.6) * (lead ? 1 : 0.5);
+      view.mark.position.copy(ring.position);
+      view.mark.scale.setScalar(CLOSED);
+      view.markMaterial.color.copy(color).lerp(white, 0.5);
+      view.markMaterial.opacity = now ? 0 : 0.55;
     }
     // Light on the worn floor: wide and dim from high up, small and strong close to.
     const near = Math.max(0, 1 - ingot.y / 9);
@@ -123,18 +138,20 @@ export function createIngotViews(kit: Kit, scene: THREE.Scene, relief: THREE.Tex
     const wide = 1.5 + (1 - near) * 3;
     pool.scale.set(wide, 1, wide * 1.35);
     view.poolMaterial.color.copy(color);
-    view.poolMaterial.opacity = (0.12 + near * 0.6) * (1 - rest * 0.45) * (slag ? 0.3 : 1);
+    view.poolMaterial.opacity = (0.1 + near * 0.5) * (1 - rest * 0.45) * (slag ? 0.3 : 1);
   };
 
   return {
     colors,
+    meshes: views.map((view) => view.mesh),
     update(dt, run) {
       clock += dt;
+      const lead = run.next();
       for (let i = 0; i < views.length; i += 1) {
         const view = views[i];
         const ingot = i < run.ingots.length ? run.ingots[i] : null;
-        if (ingot) show(view, ingot, run);
-        else for (const piece of [view.mesh, view.streak, view.ring, view.pool]) piece.visible = false;
+        if (ingot) show(view, ingot, run, ingot === lead);
+        else for (const piece of [view.mesh, view.streak, view.ring, view.mark, view.pool]) piece.visible = false;
       }
       // The lights go to the ingots in the air that are nearest the floor.
       const lit = run.ingots.filter((o) => o.state !== 'floor' && o.metal !== SLAG && o.y < 8).sort((a, b) => a.y - b.y);

@@ -114,7 +114,7 @@ export function brickSurface(kit: Kit, repeatX: number, repeatY: number): Surfac
       for (let col = -1; col < 7; col += 1) {
         const x = col * wide + (row % 2) * (wide / 2);
         const tone = 0.75 + random() * 0.5;
-        c.fillStyle = `rgb(${Math.floor(96 * tone)}, ${Math.floor(58 * tone)}, ${Math.floor(46 * tone)})`;
+        c.fillStyle = `rgb(${Math.floor(88 * tone)}, ${Math.floor(66 * tone)}, ${Math.floor(56 * tone)})`;
         c.fillRect(x + 2, row * tall + 2, wide - 4, tall - 4);
         const lift = Math.floor(150 + random() * 60);
         h.fillStyle = `rgb(${lift}, ${lift}, ${lift})`;
@@ -254,4 +254,137 @@ export function fireTexture(kit: Kit): THREE.Texture {
     }
   }
   return finish(canvas, true, 1, 1);
+}
+
+/** A puff of steam or smoke: soft lumps, white on nothing. */
+export function puffTexture(kit: Kit): THREE.Texture {
+  const size = 128;
+  const canvas = kit.canvas2d(size, size);
+  const ctx = canvas.getContext('2d');
+  const random = seeded(17);
+  if (ctx) {
+    for (let i = 0; i < 26; i += 1) {
+      const away = random() * size * 0.24;
+      const angle = random() * Math.PI * 2;
+      const x = size / 2 + Math.cos(angle) * away;
+      const y = size / 2 + Math.sin(angle) * away;
+      const r = size * (0.1 + random() * 0.16);
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, 'rgba(255, 255, 255, 0.16)');
+      g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+  }
+  return finish(canvas, true, 1, 1);
+}
+
+/** A beam of daylight seen from the side: brightest at the top, soft at both edges, gone at the foot. */
+export function shaftTexture(kit: Kit): THREE.Texture {
+  const canvas = kit.canvas2d(64, 128);
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    for (let x = 0; x < 64; x += 1) {
+      const edge = Math.sin((x / 63) * Math.PI);
+      const bars = 0.75 + 0.25 * Math.sin((x / 63) * Math.PI * 6);
+      const g = ctx.createLinearGradient(0, 0, 0, 128);
+      g.addColorStop(0, `rgba(255, 255, 255, ${(edge * edge * bars).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x, 0, 1, 128);
+    }
+  }
+  return finish(canvas, true, 1, 1);
+}
+
+/** The light a tall barred window throws on the floor. */
+export function paneTexture(kit: Kit): THREE.Texture {
+  const canvas = kit.canvas2d(128, 256);
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    for (let row = 0; row < 4; row += 1) {
+      for (let col = 0; col < 3; col += 1) {
+        // Each pane twice, a little larger and fainter the second time, so its edge is soft.
+        for (const [grow, alpha] of [[5, 0.16], [2, 0.3], [-2, 0.5]]) {
+          ctx.fillStyle = `rgba(255, 255, 255, ${alpha * (1 - row * 0.17)})`;
+          ctx.fillRect(18 + col * 33 - grow, 22 + row * 55 - grow, 25 + grow * 2, 46 + grow * 2);
+        }
+      }
+    }
+  }
+  return finish(canvas, true, 1, 1);
+}
+
+/** A worn band of warning paint round the plate the player stands on. */
+export function warningTexture(kit: Kit): THREE.Texture {
+  const size = 512;
+  const random = seeded(83);
+  const canvas = kit.canvas2d(size, size);
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const half = size / 2;
+    const stripes = 44;
+    ctx.lineWidth = half * 0.115;
+    for (let i = 0; i < stripes; i += 1) {
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(206, 158, 66, 0.8)' : 'rgba(18, 15, 13, 0.8)';
+      ctx.beginPath();
+      ctx.arc(half, half, half * 0.92, (i / stripes) * Math.PI * 2, ((i + 1) / stripes) * Math.PI * 2);
+      ctx.stroke();
+    }
+    // Feet and dropped metal have taken a good part of it off.
+    ctx.globalCompositeOperation = 'destination-out';
+    speckle(ctx, size, random, 2600, 'rgba(0, 0, 0, 0.55)', 'rgba(0, 0, 0, 0.25)', 9);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  return finish(canvas, true, 1, 1);
+}
+
+/** A burn on the floor where hot metal lay. */
+export function scorchTexture(kit: Kit): THREE.Texture {
+  const size = 128;
+  const random = seeded(47);
+  const canvas = kit.canvas2d(size, size);
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    g.addColorStop(0, 'rgba(6, 4, 3, 0.92)');
+    g.addColorStop(0.45, 'rgba(10, 6, 5, 0.6)');
+    g.addColorStop(1, 'rgba(12, 8, 6, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = 'rgba(8, 5, 4, 0.4)';
+    for (let i = 0; i < 40; i += 1) {
+      const a = random() * Math.PI * 2;
+      const away = size * (0.18 + random() * 0.24);
+      ctx.beginPath();
+      ctx.arc(size / 2 + Math.cos(a) * away, size / 2 + Math.sin(a) * away, 1 + random() * 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  return finish(canvas, true, 1, 1);
+}
+
+/**
+ * Lays a texture on a solid by its size, `per` repeats to a unit, looking along whichever axis each
+ * face turns to. A long beam and a short block then have the same grain.
+ */
+export function gauged(geometry: THREE.BufferGeometry, per: number): THREE.BufferGeometry {
+  const flat = geometry.index ? geometry.toNonIndexed() : geometry;
+  const at = flat.getAttribute('position');
+  const facing = flat.getAttribute('normal');
+  const uv = flat.getAttribute('uv');
+  for (let i = 0; i < at.count; i += 3) {
+    const nx = Math.abs(facing.getX(i) + facing.getX(i + 1) + facing.getX(i + 2));
+    const ny = Math.abs(facing.getY(i) + facing.getY(i + 1) + facing.getY(i + 2));
+    const nz = Math.abs(facing.getZ(i) + facing.getZ(i + 1) + facing.getZ(i + 2));
+    for (let k = i; k < i + 3; k += 1) {
+      const x = at.getX(k);
+      const y = at.getY(k);
+      const z = at.getZ(k);
+      if (ny >= nx && ny >= nz) uv.setXY(k, x * per, z * per);
+      else if (nx >= nz) uv.setXY(k, z * per, y * per);
+      else uv.setXY(k, x * per, y * per);
+    }
+  }
+  return flat;
 }

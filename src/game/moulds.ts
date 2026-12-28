@@ -3,10 +3,11 @@
 // the player faces, and the shape fills with metal as ingots go in. One ingot
 // short of a casting, the rim beats.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Kit } from '../platform/kit/types';
 import { METALS, cavityGeometry } from './metals';
 import { CASTING } from './pace';
-import { glowTexture, moltenTexture } from './textures';
+import { gauged, glowTexture, moltenTexture } from './textures';
 
 export interface Moulds {
   setReach(x: number, z: number): void;
@@ -45,8 +46,16 @@ interface Mould {
 export function buildMoulds(kit: Kit, scene: THREE.Scene, iron: THREE.MeshStandardMaterial): Moulds {
   const soft = glowTexture(kit);
   const skin = moltenTexture(kit);
-  const box = new THREE.CylinderGeometry(1.02, 1.16, 0.5, 4, 1);
-  box.rotateY(Math.PI / 4);
+  const dark = new THREE.MeshBasicMaterial({ color: 0x050302, map: soft, transparent: true, depthWrite: false, opacity: 0.9 });
+  // A cast box with a foot, ribs down its sides and a lifting lug at each corner.
+  const parts = [new THREE.CylinderGeometry(1.02, 1.14, 0.5, 4, 1).rotateY(Math.PI / 4).toNonIndexed(), new THREE.BoxGeometry(1.8, 0.12, 1.8).translate(0, -0.19, 0)];
+  parts[0].computeVertexNormals();
+  for (let side = 0; side < 4; side += 1) {
+    const turn = (side * Math.PI) / 2;
+    for (const x of [-0.45, 0, 0.45]) parts.push(new THREE.BoxGeometry(0.12, 0.42, 0.12).translate(x, 0, 0.78).rotateY(turn));
+    parts.push(new THREE.CylinderGeometry(0.13, 0.15, 0.5, 14).translate(0.77, 0.06, 0.77).rotateY(turn));
+  }
+  const box = mergeGeometries(parts.map((part) => gauged(part, 0.9)));
   const bar = new THREE.BoxGeometry(1.62, 0.12, 0.14);
   const bed = new THREE.PlaneGeometry(1.36, 1.36).rotateX(-Math.PI / 2);
   // A lane one unit long that starts at the player and fades towards them, lying along +z.
@@ -80,7 +89,7 @@ export function buildMoulds(kit: Kit, scene: THREE.Scene, iron: THREE.MeshStanda
     solid(bed, sand, 0.507).castShadow = false;
     // The cavity glows faintly in its colour while empty; the metal in it is a second, brighter shape that grows.
     const shape = cavityGeometry(index);
-    const cavity = new THREE.MeshStandardMaterial({ color: 0x100c0a, emissive: color, emissiveIntensity: 0.5, roughness: 1, bumpMap: iron.bumpMap, bumpScale: 1 });
+    const cavity = new THREE.MeshStandardMaterial({ color: 0x100c0a, emissive: color, emissiveIntensity: 0.5, emissiveMap: skin, roughness: 1, bumpMap: iron.bumpMap, bumpScale: 1 });
     const hollow = solid(shape, cavity, 0.52);
     hollow.castShadow = false;
     hollow.scale.set(1.18, 1, 1.18);
@@ -92,6 +101,10 @@ export function buildMoulds(kit: Kit, scene: THREE.Scene, iron: THREE.MeshStanda
     const pool = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 4.6).rotateX(-Math.PI / 2), glow);
     pool.position.y = 0.012;
     group.add(pool);
+    const patch = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 3.3).rotateX(-Math.PI / 2), dark);
+    patch.position.y = 0.01;
+    patch.renderOrder = -1;
+    group.add(patch);
     const light = new THREE.PointLight(metal.hex, 4, 5, 1.8);
     light.position.set(0, 0.95, 1);
     group.add(light);
@@ -135,9 +148,11 @@ export function buildMoulds(kit: Kit, scene: THREE.Scene, iron: THREE.MeshStanda
         mould.metal.visible = mould.level > 0.04;
         mould.metal.scale.set(size, 1, size);
         const flash = kit.reducedMotion ? mould.lit * 0.4 : mould.lit;
-        mould.cavity.emissiveIntensity = (0.5 + mould.faced * 0.55 + flash * 1.4) * alive;
+        mould.cavity.emissiveIntensity = (0.85 + mould.faced * 0.6 + flash * 1.6) * alive;
         mould.rim.emissiveIntensity = mould.faced * 0.75 + flash * 0.7 + almost * 0.55;
         mould.glow.opacity = (0.2 + mould.faced * 0.2 + mould.level * 0.12 + almost * 0.15 + flash * 0.5) * (0.25 + alive * 0.75);
+        // With the quality low the pool of light under each mould does this work alone.
+        mould.light.visible = kit.quality !== 'low';
         mould.light.intensity = (3 + mould.faced * 4 + mould.level * 3 + flash * 26) * (0.2 + alive * 0.8);
         mould.laneMaterial.opacity = mould.faced * 0.42;
         mould.box.rotation.z = kit.reducedMotion ? 0 : Math.sin(mould.refused * 34) * mould.refused * 0.07;

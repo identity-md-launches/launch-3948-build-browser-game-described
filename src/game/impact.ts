@@ -2,6 +2,7 @@
 // from the point of it, and one lamp that flares there and dies away.
 import * as THREE from 'three';
 import type { Kit } from '../platform/kit/types';
+import { glowTexture } from './textures';
 
 export interface Impact {
   /** A ring that spreads flat from a point to `size` units across in `seconds`. */
@@ -9,12 +10,13 @@ export interface Impact {
   /** Light thrown on everything near. */
   flare(x: number, y: number, z: number, color: THREE.Color, strength: number): void;
   clear(): void;
-  update(dt: number): void;
+  update(dt: number, camera: THREE.Camera): void;
 }
 
 interface Wave { mesh: THREE.Mesh; material: THREE.MeshBasicMaterial; age: number; seconds: number; size: number }
 
 const MOST = 14;
+const WHITE = new THREE.Color(0xffffff);
 
 export function createImpact(kit: Kit, scene: THREE.Scene): Impact {
   // Bright at its outer edge, gone at the inner one.
@@ -36,6 +38,13 @@ export function createImpact(kit: Kit, scene: THREE.Scene): Impact {
   const lamp = new THREE.PointLight(0xffffff, 0, 9, 1.5);
   scene.add(lamp);
   let power = 0;
+  // The burst of light itself: a soft disc, there for a few frames.
+  const burst = new THREE.MeshBasicMaterial({ map: glowTexture(kit), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false });
+  const star = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), burst);
+  star.visible = false;
+  scene.add(star);
+  let shine = 0;
+  let across = 1;
 
   return {
     ring(x, y, z, color, size, seconds) {
@@ -51,12 +60,22 @@ export function createImpact(kit: Kit, scene: THREE.Scene): Impact {
       lamp.position.set(x, y, z);
       lamp.color.copy(color);
       power = kit.reducedMotion ? strength * 0.3 : strength;
+      star.position.set(x, y - 0.3, z);
+      burst.color.copy(color).lerp(WHITE, 0.35);
+      shine = kit.reducedMotion ? 0 : 1;
+      across = 1.2 + strength * 0.015;
     },
     clear() {
       power = 0;
+      shine = 0;
       for (const wave of waves) wave.age = wave.seconds;
     },
-    update(dt) {
+    update(dt, camera) {
+      shine = Math.max(0, shine - dt * 7);
+      star.visible = shine > 0;
+      star.quaternion.copy(camera.quaternion);
+      star.scale.setScalar(across * (1.25 - shine * 0.25));
+      burst.opacity = shine * shine * 0.6;
       power *= Math.exp(-dt * 11);
       lamp.intensity = power;
       for (const wave of waves) {

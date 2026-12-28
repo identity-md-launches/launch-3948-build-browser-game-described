@@ -5,20 +5,20 @@
 //
 // This file puts the parts together. The rules are in run.ts and pace.ts, the
 // controls in aim.ts, the camera in framing.ts, and what is seen and heard in
-// world.ts, founder.ts, moulds.ts, ingots.ts, sparks.ts, impact.ts, overlay.ts
-// and audio.ts.
+// world.ts, machines.ts, air.ts, gloss.ts, founder.ts, moulds.ts, ingots.ts,
+// sparks.ts, impact.ts, overlay.ts, finish.ts and audio.ts.
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import type { Game, GameDefinition, InputState, Kit } from '../platform/kit/types';
 import { createAim } from './aim';
+import { createAir } from './air';
 import { createSound } from './audio';
 import { buildFounder } from './founder';
 import { createFraming } from './framing';
+import { createFinish } from './finish';
+import { createGloss } from './gloss';
 import { createImpact } from './impact';
 import { createIngotViews } from './ingots';
+import { buildMachines } from './machines';
 import { METALS, SLAG } from './metals';
 import { buildMoulds } from './moulds';
 import { createOverlay } from './overlay';
@@ -44,11 +44,16 @@ function setup(kit: Kit): Game {
   const ingots = createIngotViews(kit, scene, world.iron.bumpMap);
   const sparks = createSparks(kit, scene);
   const impact = createImpact(kit, scene);
+  const air = createAir(kit, scene);
+  const gloss = createGloss(kit, scene);
   const framing = createFraming();
   const overlay = createOverlay(kit);
   const sound = createSound(kit);
   const aim = createAim();
   const { camera } = framing;
+  const finish = createFinish(kit, scene, camera);
+  const ember = new THREE.Color(0xc2521c);
+  const machines = buildMachines(kit, scene, world.iron, world.steel, world.brass, (x, y, z) => sparks.burst(x, y, z, 7, ember, 0, 1.6, 0.6, 1.5));
 
   const facingOf = (mould: number): number => Math.atan2(METALS[mould].x, METALS[mould].z);
   const pale = new THREE.Color(0xfff0dc);
@@ -94,7 +99,8 @@ function setup(kit: Kit): Game {
       founder.swing(Math.atan2(ingot.x, ingot.z), color);
       sparks.burst(ingot.x, ingot.y, ingot.z, strong ? 46 : 26, slag ? dull : color, x * 6, 3.4, z * 6, strong ? 4.2 : 3);
       impact.ring(ingot.x, ingot.y, ingot.z, slag ? dull : color, strong ? 4.4 : 2.8, 0.32);
-      impact.flare(ingot.x, ingot.y + 0.4, ingot.z + 0.6, slag ? dull : color, strong ? 90 : 48);
+      impact.flare(ingot.x, ingot.y + 0.4, ingot.z + 0.6, slag ? dull : color, strong ? 58 : 36);
+      if (!kit.reducedMotion) framing.punch(strong ? 0.5 : 0.22);
       if (strong && !slag) sparks.burst(ingot.x, ingot.y, ingot.z, 12, pale, 0, 2, 0, 5);
       if (quiet) return;
       if (slag) {
@@ -103,7 +109,7 @@ function setup(kit: Kit): Game {
         overlay.pop(ingot.x, ingot.y + 0.5, ingot.z, 'Slag', PALE, false);
         return;
       }
-      sound.hit(strong);
+      sound.hit(strong, METALS[mould].x * 2);
       if (!kit.reducedMotion) framing.shake(strong ? 0.34 : 0.18);
       if (pair || ingot.perfect) overlay.pop(ingot.x, ingot.y + 0.5, ingot.z, pair ? 'Pair' : 'Perfect', PALE, false);
     },
@@ -119,9 +125,9 @@ function setup(kit: Kit): Game {
       sparks.burst(ingot.x, ingot.y, ingot.z, 34, color, -METALS[mould].x * 4, 4.5, -METALS[mould].z * 4, 3);
       sparks.burst(ingot.x, ingot.y, ingot.z, 10, pale, 0, 3, 0, 4);
       impact.ring(ingot.x, ingot.y, ingot.z, color, 3.6, 0.34);
-      impact.flare(ingot.x, ingot.y + 0.6, ingot.z + 0.5, color, 70);
+      impact.flare(ingot.x, ingot.y + 0.6, ingot.z + 0.5, color, 50);
       if (quiet) return;
-      sound.bounce();
+      sound.bounce(ingot.x);
       if (!kit.reducedMotion) framing.shake(0.26);
     },
     poured(ingot, points, casting) {
@@ -129,10 +135,11 @@ function setup(kit: Kit): Game {
       const color = ingots.colors[ingot.metal];
       const large = casting || ingot.banked;
       moulds.pour(ingot.metal, casting);
+      air.steam(ingot.x, 0.8, ingot.z, casting ? 12 : 5, color, casting ? 2.1 : 1.4);
       sparks.burst(ingot.x, 0.7, ingot.z, large ? 60 : 22, color, x * 0.5, 4.2, z * 0.5, large ? 3.6 : 1.9);
       impact.ring(ingot.x, 0.62, ingot.z, color, casting ? 6.4 : ingot.banked ? 4.6 : 3, casting ? 0.55 : 0.36);
       if (quiet) return;
-      sound.pour(run.streak);
+      sound.pour(run.streak, ingot.x);
       if (casting) sound.casting();
       overlay.pop(ingot.x, 1.1, ingot.z, `${ingot.banked ? 'Ricochet ' : casting ? 'Casting ' : ''}+${figure(points)}`, css, large);
       if (ingot.banked && kit.store.get(RICOCHETED) !== true) kit.store.set(RICOCHETED, true);
@@ -147,28 +154,32 @@ function setup(kit: Kit): Game {
       moulds.refuse(ingot.target);
       sparks.burst(ingot.x, 0.8, ingot.z, 16, dull, 0, 3, 0, 2.6);
       if (quiet) return;
-      sound.refuse();
+      sound.refuse(ingot.x);
       overlay.pop(ingot.x, 1.1, ingot.z, 'Wrong mould', PALE, false);
     },
     spoiled(ingot, lost) {
       moulds.spoil(ingot.target);
+      air.steam(ingot.x, 0.7, ingot.z, 10, dull, 2);
       sparks.burst(ingot.x, 0.7, ingot.z, 40, dull, 0, 4, 0, 3);
       impact.ring(ingot.x, 0.62, ingot.z, dull, 4, 0.45);
       if (quiet) return;
-      sound.spoil();
+      sound.spoil(ingot.x);
       overlay.pop(ingot.x, 1.1, ingot.z, lost > 0 ? 'Casting spoiled' : 'Slag in the mould', PALE, false);
     },
     crumbled(ingot) {
+      air.steam(ingot.x, 0.3, ingot.z, 3, dull, 1.1);
       sparks.burst(ingot.x, 0.35, ingot.z, 26, dull, 0, 1.6, 0, 2.2);
       impact.ring(ingot.x, 0.12, ingot.z, dull, 1.9, 0.3);
-      if (!quiet) sound.crumble();
+      if (!quiet) sound.crumble(ingot.x);
     },
     floored(ingot, count) {
       const color = ingots.colors[ingot.metal];
       sparks.burst(ingot.x, 0.2, ingot.z, 34, color, 0, 2.6, 0, 3.4);
       impact.ring(ingot.x, 0.1, ingot.z, color, 5.5, 0.5);
+      air.scorch(ingot.toX, ingot.toZ);
+      air.steam(ingot.toX, 0.3, ingot.toZ, 9, color, 1.8);
       if (quiet) return;
-      sound.floor(count);
+      sound.floor(count, ingot.x);
       overlay.hurt();
       if (!kit.reducedMotion) framing.shake(0.8);
       if (count === 2) kit.hud.say('Two on the floor. One more ends the run.', 3);
@@ -179,6 +190,7 @@ function setup(kit: Kit): Game {
       sparks.burst(ingot.x, 0.3, ingot.z, 20, pale, 0, 6, 0, 2.4);
       impact.ring(ingot.x, 0.1, ingot.z, pale, 5, 0.55);
       if (quiet) return;
+      air.steam(ingot.x, 0.3, ingot.z, 8, pale, 1.6);
       sound.clear();
       overlay.pop(ingot.x, 0.8, ingot.z, 'Cleared', PALE, true);
       kit.hud.say(count === 0 ? 'The floor is clear.' : 'One off the floor.', 2);
@@ -220,18 +232,23 @@ function setup(kit: Kit): Game {
 
   /** Moves everything that is seen to where the run says it is. */
   const show = (dt: number, shown: Run, faced: number, menu: boolean): void => {
-    framing.update(dt, kit.hud.layout(), menu);
+    framing.update(dt, kit.hud.layout(), menu, kit.reducedMotion);
     shown.reachX = framing.reachX;
     shown.reachZ = framing.reachZ;
     moulds.setReach(framing.reachX, framing.reachZ);
     moulds.update(dt, faced, shown.filled);
-    founder.update(dt, facingOf(faced), shown.failing > 0 || shown.over ? 1 : 0);
+    const lost = shown.failing > 0 || shown.over;
+    const lead = lost ? null : shown.next();
+    founder.update(dt, facingOf(faced), lost ? 1 : 0, lead ? Math.min(1, Math.max(0, (lead.y - 2.5) / 5)) : 0);
     ingots.update(dt, shown);
-    world.update(dt, progress);
+    world.update(dt, progress, lost);
+    machines.update(dt, menu ? 1 : shown.speed, sound.phase);
+    air.update(dt, progress, camera);
+    gloss.update(shown, ingots.meshes, ingots.colors, world.fire);
     // A ricochet leaves sparks along its way, so the eye can follow it over the player's head.
     if (dt > 0) for (const o of shown.ingots) if (o.banked && o.state === 'batted') sparks.burst(o.x, o.y, o.z, 2, ingots.colors[o.metal], 0, 0, 0, 0.7);
     sparks.update(dt);
-    impact.update(dt);
+    impact.update(dt, camera);
   };
 
   const swingWord = (input: InputState): string => {
@@ -271,27 +288,10 @@ function setup(kit: Kit): Game {
     multiplier = now;
   };
 
-  let composer: EffectComposer | null = null;
-  const sized = new THREE.Vector2();
-  let composedAt = '';
-
   return {
     scene,
     camera,
-    render(renderer) {
-      if (kit.quality === 'low') { renderer.render(scene, camera); return; }
-      renderer.getDrawingBufferSize(sized);
-      if (!composer) {
-        const target = new THREE.WebGLRenderTarget(sized.x, sized.y, { type: THREE.HalfFloatType, samples: kit.quality === 'high' ? 4 : 0 });
-        composer = new EffectComposer(renderer, target);
-        composer.addPass(new RenderPass(scene, camera));
-        composer.addPass(new UnrealBloomPass(new THREE.Vector2(sized.x / 2, sized.y / 2), 0.42, 0.55, 0.95));
-        composer.addPass(new OutputPass());
-      }
-      const key = `${sized.x}x${sized.y}`;
-      if (key !== composedAt) { composedAt = key; composer.setSize(sized.x, sized.y); }
-      composer.render();
-    },
+    render(renderer) { finish.render(renderer); },
     start(options) {
       run = createRun(eventsFor(false), difficultyOf(options.difficulty));
       best = Number(kit.store.get(BEST)) || 0;
@@ -305,6 +305,7 @@ function setup(kit: Kit): Game {
       moulds.reset();
       sparks.clear();
       impact.clear();
+      air.clear();
       overlay.clear();
       sound.begin();
     },
@@ -315,7 +316,7 @@ function setup(kit: Kit): Game {
         if (kit.store.get(PLAYED) !== true) kit.hud.say(swingWord(input), 5);
         else if (run.heat >= SLAG_FROM) kit.hud.say(`Heat ${run.heat} already. Let the black slag pass.`, 3);
       }
-      aim.update(input);
+      aim.update(dt, input);
       // Space and the controller's A swing too, and Shift and B ricochet: both are under a thumb or finger already.
       if (input.pressed('secondary') || input.pressed('dash')) run.swing(aim.mould, true);
       else if (input.pressed('primary') || input.pressed('jump')) run.swing(aim.mould, false);
@@ -373,7 +374,7 @@ function setup(kit: Kit): Game {
 export const gameDefinition: GameDefinition = {
   title: 'Ricochet Foundry',
   tagline: 'Match the metal. Swing on the ring.',
-  briefing: 'Face the mould of the same colour and shape as the falling ingot, and swing as the ring closes. Ricochet off the opposite mould for triple points. Every heat is faster, and three ingots on the floor end the run.',
+  briefing: 'Bat each falling ingot into the mould of its own colour: face the mould and swing as the ring closes. They come faster, in pairs, then in threes. Three ingots on the floor end the run.',
   theme: { accent: '#ff7d3a', ink: '#f7ebdf', surface: '#120b08' },
   actions: { primary: 'Swing', secondary: 'Ricochet' },
   options: [{ id: 'difficulty', label: 'Level', choices: DIFFICULTIES }],

@@ -10,7 +10,8 @@ export interface Founder {
   /** Swing. `from` is the way to the ingot that was met, or null for a swing at nothing. */
   swing(from: number | null, glow: THREE.Color): void;
   /** facing: the way to the mould, as an angle (0 is towards the camera). beaten: 0 to 1, the run is lost. */
-  update(dt: number, facing: number, beaten: number): void;
+  /** look: 0 to 1, how high the next ingot is; the head follows it down. */
+  update(dt: number, facing: number, beaten: number, look: number): void;
   reset(): void;
 }
 
@@ -28,9 +29,10 @@ export function buildFounder(kit: Kit, scene: THREE.Scene, steel: THREE.MeshStan
   const cloth = (color: number, roughness: number, metalness = 0): THREE.MeshStandardMaterial =>
     new THREE.MeshStandardMaterial({ color, map: grain.map, bumpMap: grain.relief, bumpScale: 0.7, roughness, metalness });
   const leather = cloth(0x9a5a30, 0.8);
-  const shirt = cloth(0x46566b, 0.95);
+  const shirt = cloth(0x5d7088, 0.95);
   const boot = cloth(0x2a211d, 0.7);
   const glove = cloth(0xc98a4a, 0.85);
+  const scarf = cloth(0xb9a184, 0.95);
   const helmet = cloth(0xd8a23c, 0.45, 0.4);
   const visor = new THREE.MeshStandardMaterial({ color: 0x14100e, roughness: 0.15, metalness: 0.7, bumpMap: grain.relief, bumpScale: 0.1, emissive: 0xff7a2a, emissiveIntensity: 0.12 });
 
@@ -72,6 +74,16 @@ export function buildFounder(kit: Kit, scene: THREE.Scene, steel: THREE.MeshStan
   part(head, new THREE.CylinderGeometry(0.33, 0.35, 0.035, 28), helmet, 0, 0.08, 0.02);
   part(head, new THREE.SphereGeometry(0.262, 24, 14, Math.PI * 0.12, Math.PI * 0.76, Math.PI * 0.42, Math.PI * 0.36), visor, 0, 0.02, 0.02);
 
+  // A lamp on the brim, a kerchief, pads on the shoulders and the straps of the apron.
+  part(head, new THREE.CylinderGeometry(0.07, 0.085, 0.08, 16).rotateX(Math.PI / 2), boot, 0, 0.17, 0.24);
+  part(head, new THREE.CircleGeometry(0.06, 18), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 2, 1.4) }), 0, 0.17, 0.285).castShadow = false;
+  part(body, new THREE.TorusGeometry(0.19, 0.07, 10, 22), scarf, 0, 1.47, 0.02).rotation.x = Math.PI / 2;
+  for (const at of [-1, 1]) {
+    const pad = part(body, new THREE.SphereGeometry(0.16, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), leather, at * 0.34, 1.33, 0);
+    pad.rotation.z = -at * 0.5;
+    const strap = part(body, new THREE.BoxGeometry(0.07, 0.5, 0.03), leather, at * 0.15, 1.25, 0.265);
+    strap.rotation.x = -0.12;
+  }
   // The shield: a dished steel round with a rolled rim and a boss.
   const reach = new THREE.Group();
   root.add(reach);
@@ -117,6 +129,7 @@ export function buildFounder(kit: Kit, scene: THREE.Scene, steel: THREE.MeshStan
   let through = 0;
   let clock = 0;
   let hot = 0;
+  let gaze = 0;
   let side = 1;
   const shoulder = new THREE.Vector3();
   const grip = new THREE.Vector3();
@@ -137,7 +150,7 @@ export function buildFounder(kit: Kit, scene: THREE.Scene, steel: THREE.MeshStan
       angle = Math.PI / 2;
       bodyAngle = angle;
     },
-    update(dt, facing, beaten) {
+    update(dt, facing, beaten, look) {
       clock += dt;
       swung = Math.min(SWING, swung + dt);
       const s = swung / SWING;
@@ -159,9 +172,13 @@ export function buildFounder(kit: Kit, scene: THREE.Scene, steel: THREE.MeshStan
       bodyAngle += turn(bodyAngle, angle) * (1 - Math.exp(-dt * 22));
       const breath = kit.reducedMotion ? 0 : Math.sin(clock * 2.6) * 0.012;
       const slump = beaten * 0.28;
-      body.rotation.set(slump, bodyAngle, 0, 'YXZ');
-      body.position.y = breath - slump * 0.3;
-      head.rotation.x = slump * 1.4;
+      // A blow is taken in the knees and through the hips.
+      const blow = kit.reducedMotion ? 0 : (1 - s) * (0.4 + hot * 0.6);
+      gaze += (look - gaze) * (1 - Math.exp(-dt * 10));
+      body.rotation.set(slump + blow * 0.12, bodyAngle, side * blow * 0.16, 'YXZ');
+      body.position.y = breath - slump * 0.3 - blow * 0.09;
+      head.rotation.x = slump * 1.4 - gaze * 0.5 * (1 - beaten);
+      head.rotation.z = kit.reducedMotion ? 0 : Math.sin(clock * 0.9) * 0.05;
       const step = Math.sin(bodyAngle) * 0.09;
       legs[0].rotation.set(step, bodyAngle * 0.25, 0);
       legs[1].rotation.set(-step, bodyAngle * 0.25, 0);
